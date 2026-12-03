@@ -88,15 +88,17 @@ def _enum_value_name[T: __Enum](value: T) -> String:
 
 def _parse_enum[
     T: __Enum & Movable & Deinitable
-](value: StringSpan, name: StringSpan) raises -> T:
+](value: StringSpan, name: StringSpan) raises ClapError -> T:
     comptime names = ParameterList[T._enum_case_names]()
     comptime for i in range(names.length):
         comptime case_name = _enum_case_name[T, i]()
         if value == case_name:
             return T.__enum_init[i]()
     var choices = _enum_choices[T]()
-    raise Error(
-        t"Invalid value '{value}' for --{name}; expected one of: {choices}"
+    raise ClapError.parsing_error(
+        String(
+            t"Invalid value '{value}' for --{name}; expected one of: {choices}"
+        )
     )
 
 
@@ -158,7 +160,7 @@ def _negative_number_prefix(value: StringSpan) -> Bool:
 
 def _parse_value[
     T: Movable & Deinitable
-](value: StringSpan, name: StringSpan) raises -> T:
+](value: StringSpan, name: StringSpan) raises ClapError -> T:
     comptime if conforms_to(T, __Enum):
         return _parse_enum[T](value, name)
     else:
@@ -258,10 +260,7 @@ def parse_args[
                         )
                     i += 1
                     value = args[i]
-                try:
-                    field = _parse_value[field_type](value, long_name)
-                except error:
-                    raise ClapError.parsing_error(String(error))
+                field = _parse_value[field_type](value, long_name)
             break
         if not matched:
             raise ClapError.parsing_error(String(t"Unknown arg: {option}"))
@@ -273,10 +272,7 @@ def parse_args[
     T: Defaultable & Movable & Deinitable
 ](args: List[String]) raises ClapError -> T:
     """Parse an owned argument list using borrowed string views."""
-    var spans = List[StringSpan[origin_of(args)]](capacity=len(args))
-    for arg in args:
-        spans.append(StringSpan(arg))
-    return parse_args[T](spans)
+    return parse_args[T]([StringSpan(arg) for arg in args])
 
 
 def cli_parse[T: Defaultable & Movable & Deinitable]() -> T:
@@ -296,7 +292,7 @@ def cli_parse[T: Defaultable & Movable & Deinitable]() -> T:
 
 def _parse_int[
     type: DType
-](val: StringSpan, name: StringSpan) raises -> Scalar[type]:
+](val: StringSpan, name: StringSpan) raises ClapError -> Scalar[type]:
     # Accumulate an unsigned magnitude so all advertised integer widths work,
     # including UInt256 and the asymmetric signed minimum. Check before each
     # multiply/add so even values wider than UInt256 cannot wrap into range.
@@ -305,7 +301,9 @@ def _parse_int[
     if negative or digits.startswith("+"):
         digits = digits[byte=1:]
     if not digits:
-        raise Error(t"Invalid integer {val} for --{name}")
+        raise ClapError.parsing_error(
+            String(t"Invalid integer {val} for --{name}")
+        )
     var limit = UInt256(max_finite[type]())
     comptime if type.is_signed():
         if negative:
@@ -320,14 +318,20 @@ def _parse_int[
             previous_digit = False
             continue
         if byte < 48 or byte > 57:
-            raise Error(t"Invalid integer {val} for --{name}")
+            raise ClapError.parsing_error(
+                String(t"Invalid integer {val} for --{name}")
+            )
         previous_digit = True
         var digit = UInt256(byte - 48)
         if raw > limit // 10 or (raw == limit // 10 and digit > limit % 10):
-            raise Error(t"Value {val} for --{name} is out of bounds for {type}")
+            raise ClapError.parsing_error(
+                String(t"Value {val} for --{name} is out of bounds for {type}")
+            )
         raw = raw * 10 + digit
     if not previous_digit:
-        raise Error(t"Invalid integer {val} for --{name}")
+        raise ClapError.parsing_error(
+            String(t"Invalid integer {val} for --{name}")
+        )
     if negative:
         return Scalar[type](UInt256(0) - raw)
     return Scalar[type](raw)
@@ -335,14 +339,20 @@ def _parse_int[
 
 def _parse_float[
     type: DType
-](val: StringSpan, name: StringSpan) raises -> Scalar[type]:
-    var raw = atof(val)
+](val: StringSpan, name: StringSpan) raises ClapError -> Scalar[type]:
+    var raw: Float64
+    try:
+        raw = atof(val)
+    except error:
+        raise ClapError.parsing_error(String(error))
     comptime min = Float64(min_finite[type]())
     comptime max = Float64(max_finite[type]())
     if not min <= raw <= max:
-        raise Error(
-            t"Value {val} for --{name} is out of bounds for {type}:"
-            t" [{min}, {max}]"
+        raise ClapError.parsing_error(
+            String(
+                t"Value {val} for --{name} is out of bounds for {type}:"
+                t" [{min}, {max}]"
+            )
         )
     return Scalar[type](raw)
 
@@ -391,7 +401,7 @@ def _print_help[T: Defaultable & Deinitable](program: StringSpan):
     var labels = List[String](capacity=r.field_count() + 1)
     var types = List[String](capacity=r.field_count() + 1)
     var descriptions = List[String](capacity=r.field_count() + 1)
-    var help_label = String("-h, --help")
+    var help_label = "-h, --help"
     var width = help_label.byte_length()
     var type_width = 0
 

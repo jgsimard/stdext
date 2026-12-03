@@ -2,7 +2,7 @@ comptime TEST_FUNCTIONS = __functions_in_module()
 
 from std.testing import assert_equal, assert_almost_equal, assert_raises
 from std.utils.numerics import min_finite, max_finite
-from stdext.clap import Arg, _arg_metadata, _parse_int, _parse_float
+from stdext.clap import Arg, ClapError, _arg_metadata, _parse_int, _parse_float
 
 
 @fieldwise_init
@@ -107,7 +107,7 @@ def test_integer_signs_whitespace_and_separators() raises:
 
 
 def _assert_integer_error[dtype: DType](value: String) raises:
-    with assert_raises[Error]():
+    with assert_raises[ClapError]():
         _ = _parse_int[dtype](value, "count")
 
 
@@ -146,7 +146,7 @@ def test_float_types_and_negative_values() raises:
 
 
 def _assert_float_error[dtype: DType](value: String) raises:
-    with assert_raises[Error]():
+    with assert_raises[ClapError]():
         _ = _parse_float[dtype](value, "ratio")
 
 
