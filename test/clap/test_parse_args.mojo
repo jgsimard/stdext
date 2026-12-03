@@ -1,9 +1,10 @@
 comptime TEST_FUNCTIONS = __functions_in_module()
 
-from std.testing import assert_equal, assert_true, assert_false
+from std.testing import assert_equal, assert_true, assert_false, assert_raises
 from std.utils.numerics import max_finite
-from stdext.clap import parse_args
+from stdext.clap import ClapError, parse_args
 from test.clap.config import Config
+from test.output_capture import OutputCapture
 
 
 struct NumericOptions[dtype: DType](Defaultable):
@@ -21,17 +22,17 @@ struct UnsignedOptions(Defaultable):
 
 
 def _assert_parse_error(args: List[String], message: String) raises:
-    try:
+    with assert_raises(contains=message):
         _ = parse_args[Config](args)
-    except error:
-        var detail = String(error)
-        assert_true(message in detail, detail)
-        return
-    raise Error("Expected parsing to fail")
+
+
+def _assert_help_request(args: List[String]) raises:
+    with assert_raises[ClapError](error=ClapError.help_requested()):
+        _ = parse_args[Config](args)
 
 
 def test_explicit_arguments_return_a_config() raises:
-    var parsed = parse_args[Config](
+    var options = parse_args[Config](
         [
             "--name=demo",
             "-w",
@@ -41,8 +42,6 @@ def test_explicit_arguments_return_a_config() raises:
             "-.5",
         ]
     )
-    assert_true(Bool(parsed))
-    var options = parsed.take()
     assert_equal(options.name, "demo")
     assert_equal(options.workers, -3)
     assert_true(options.verbose)
@@ -50,24 +49,38 @@ def test_explicit_arguments_return_a_config() raises:
 
 
 def test_help_is_recoverable_and_only_recognized_as_an_option() raises:
-    assert_false(Bool(parse_args[Config](["--help"])))
-    assert_false(Bool(parse_args[Config](["-h"])))
-    assert_false(Bool(parse_args[Config](["--name", "demo", "--help"])))
+    _assert_help_request(["--help"])
+    _assert_help_request(["-h"])
+    _assert_help_request(["--name", "demo", "--help"])
     _assert_parse_error(["--name", "--help"], "requires a value")
     _assert_parse_error(["--unknown", "--help"], "Unknown arg")
     _assert_parse_error(["file.txt", "--help"], "Unexpected positional")
 
 
+def test_parsing_and_help_requests_do_not_print() raises:
+    var capture = OutputCapture()
+    _assert_help_request(["--help"])
+    _assert_parse_error(["--unknown"], "Unknown arg")
+    var options = parse_args[Config]([])
+    assert_equal(options.name, "app")
+    assert_equal(capture.finish(), "")
+
+
+def test_borrowed_string_spans_return_a_config() raises:
+    var text = String("--name=borrowed")
+    var views: List[StringSpan[origin_of(text)]] = [StringSpan(text)]
+    var options = parse_args[Config](views)
+    assert_equal(options.name, "borrowed")
+
+
 def test_equals_values_preserve_help_names_hyphens_and_empty_strings() raises:
     var values: List[String] = ["--help", "-h", "--verbose", "a=b", "", "-3"]
     for value in values:
-        var parsed = parse_args[Config](["--name=" + value])
-        assert_true(Bool(parsed))
-        var options = parsed.take()
+        var options = parse_args[Config](["--name=" + value])
         assert_equal(options.name, value)
         assert_false(options.verbose)
     var short = parse_args[Config](["-n=--help"])
-    assert_equal(short.value().name, "--help")
+    assert_equal(short.name, "--help")
 
 
 def test_separate_values_cannot_consume_an_option() raises:
@@ -128,14 +141,13 @@ def test_numeric_field_dispatch_uses_scalar_types() raises:
     comptime for i in range(len(dtypes)):
         comptime dtype = dtypes[i]
         var parsed = parse_args[NumericOptions[dtype]](["--value", "42"])
-        assert_true(Bool(parsed))
-        assert_equal(parsed.value().value, Scalar[dtype](42))
+        assert_equal(parsed.value, Scalar[dtype](42))
     var unsigned = parse_args[UnsignedOptions](["--value=42"])
-    assert_equal(unsigned.value().value, UInt(42))
+    assert_equal(unsigned.value, UInt(42))
     var wide = parse_args[NumericOptions[DType.uint256]](
         [
             "--value",
             String(max_finite[DType.uint256]()),
         ]
     )
-    assert_equal(wide.value().value, max_finite[DType.uint256]())
+    assert_equal(wide.value, max_finite[DType.uint256]())

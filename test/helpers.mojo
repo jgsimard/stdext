@@ -34,12 +34,17 @@ def project_root() raises -> String:
     return String(current_directory())
 
 
-def run_fixture(name: String, args: List[String]) raises -> CommandResult:
-    """Run a fixture prebuilt by the stdext test launcher."""
+def fixture_path(name: String) raises -> String:
+    """Locate a fixture prebuilt by the stdext test launcher."""
     var fixtures = getenv("STDEXT_TEST_FIXTURE_DIR")
     if not fixtures:
         raise Error("Run fixture tests through the stdext test launcher")
-    var command: List[String] = [String(t"{fixtures}/{name}")]
+    return String(t"{fixtures}/{name}")
+
+
+def run_fixture(name: String, args: List[String]) raises -> CommandResult:
+    """Run a fixture prebuilt by the stdext test launcher."""
+    var command: List[String] = [fixture_path(name)]
     for arg in args:
         command.append(arg)
     return run_command(command)

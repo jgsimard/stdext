@@ -3,7 +3,13 @@
 comptime TEST_FUNCTIONS = __functions_in_module()
 
 from std.testing import assert_equal, assert_true, assert_false
-from test.helpers import CommandResult, run_fixture
+from test.helpers import (
+    CommandResult,
+    TestDirectory,
+    fixture_path,
+    run_command,
+    run_fixture,
+)
 
 
 def _run_cli(args: List[String]) raises -> CommandResult:
@@ -91,7 +97,9 @@ def test_cli_missing_value() raises:
 
 def _assert_cli_error(args: List[String]) raises:
     var result = _run_cli(args)
-    assert_true(result.code != 0, result.output)
+    assert_equal(result.code, 2, result.output)
+    assert_true(result.output.startswith("error: "), result.output)
+    assert_false("Unhandled exception" in result.output, result.output)
 
 
 def test_cli_invalid_and_out_of_range_values() raises:
@@ -141,3 +149,29 @@ def test_cli_equals_values_preserve_help_names() raises:
         assert_equal(result.code, 0, result.output)
         var expected = String(t"{value} 4 False 1.25 8080")
         assert_equal(result.output.strip(), expected.strip())
+
+
+def _assert_cli_streams(directory: TestDirectory) raises:
+    var executable = fixture_path("test/clap/fixture_cli")
+    var errors = directory.path + "/errors"
+    var flags: List[String] = ["--unknown", "--help"]
+    for flag in flags:
+        var result = run_command(
+            ["sh", "-c", 'exec "$0" "$2" 2> "$1"', executable, errors, flag]
+        )
+        var diagnostic: String
+        with open(errors, "r") as file:
+            diagnostic = file.read()
+        if flag == "--help":
+            assert_equal(result.code, 0, result.output)
+            assert_true(result.output.startswith("Usage:"), result.output)
+            assert_equal(diagnostic, "")
+        else:
+            assert_equal(result.code, 2, diagnostic)
+            assert_equal(result.output, "")
+            assert_equal(diagnostic, "error: Unknown arg: --unknown\n")
+
+
+def test_cli_uses_stdout_for_help_and_stderr_for_errors() raises:
+    var directory = TestDirectory()
+    _assert_cli_streams(directory)

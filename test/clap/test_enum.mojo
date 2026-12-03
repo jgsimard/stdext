@@ -1,7 +1,7 @@
 comptime TEST_FUNCTIONS = __functions_in_module()
 
-from std.testing import assert_equal, assert_true, assert_false
-from stdext.clap import parse_args, _arg_schema_error, _print_help
+from std.testing import assert_equal, assert_true, assert_false, assert_raises
+from stdext.clap import ClapError, parse_args, _arg_schema_error, _print_help
 from test.clap.enum_options import Food, EnumOptions
 from test.helpers import CommandResult, run_fixture
 from test.output_capture import OutputCapture
@@ -28,16 +28,12 @@ struct PayloadOptions:
 
 
 def _assert_enum_error(value: String) raises:
-    try:
+    var message = String(
+        t"Invalid value '{value}' for --food; expected one of: "
+        t"patate, Carotte, VERY_SLOW"
+    )
+    with assert_raises[ClapError](error=ClapError.parsing_error(message)):
         _ = parse_args[EnumOptions](["--food", value])
-    except error:
-        var message = String(error)
-        assert_true("--food" in message, message)
-        assert_true(
-            "expected one of: patate, Carotte, VERY_SLOW" in message, message
-        )
-        return
-    raise Error(t"Enum unexpectedly accepted '{value}'")
 
 
 def _run_enum_cli(args: List[String]) raises -> CommandResult:
@@ -52,18 +48,18 @@ def test_enum_fields_are_valid_schema_without_writable() raises:
 
 def test_enum_defaults_and_exact_case_names() raises:
     var defaults = parse_args[EnumOptions]([])
-    assert_true(defaults.value().food == Food.patate)
+    assert_true(defaults.food == Food.patate)
     var values: List[String] = ["patate", "Carotte", "VERY_SLOW"]
     for i in range(len(values)):
         var parsed = parse_args[EnumOptions](["--food", values[i]])
-        assert_equal(parsed.value().food._get_enum_discriminant(), i)
+        assert_equal(parsed.food._get_enum_discriminant(), i)
 
 
 def test_enum_short_equals_and_repeated_options() raises:
     var parsed = parse_args[EnumOptions](["--food=Carotte", "-f", "VERY_SLOW"])
-    assert_true(parsed.value().food == Food.VERY_SLOW)
+    assert_true(parsed.food == Food.VERY_SLOW)
     parsed = parse_args[EnumOptions](["-f=patate"])
-    assert_true(parsed.value().food == Food.patate)
+    assert_true(parsed.food == Food.patate)
 
 
 def test_enum_rejects_case_changes_normalization_prefixes_and_numbers() raises:
@@ -86,8 +82,7 @@ def test_enum_rejects_case_changes_normalization_prefixes_and_numbers() raises:
 
 def test_plain_enum_needs_no_explicit_traits() raises:
     assert_false(conforms_to(PlainFood, Writable))
-    var parsed = parse_args[PlainOptions](["--food", "carrot"])
-    var options = parsed.take()
+    var options = parse_args[PlainOptions](["--food", "carrot"])
     assert_equal(options.food._get_enum_discriminant(), 1)
 
 

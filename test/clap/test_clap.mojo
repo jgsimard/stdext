@@ -1,6 +1,6 @@
 comptime TEST_FUNCTIONS = __functions_in_module()
 
-from std.testing import assert_equal, assert_almost_equal, assert_true
+from std.testing import assert_equal, assert_almost_equal, assert_raises
 from std.utils.numerics import min_finite, max_finite
 from stdext.clap import Arg, _arg_metadata, _parse_int, _parse_float
 
@@ -107,12 +107,8 @@ def test_integer_signs_whitespace_and_separators() raises:
 
 
 def _assert_integer_error[dtype: DType](value: String) raises:
-    var failed = False
-    try:
+    with assert_raises[Error]():
         _ = _parse_int[dtype](value, "count")
-    except:
-        failed = True
-    assert_true(failed, String("Expected integer rejection: ") + value)
 
 
 def test_invalid_and_out_of_range_integers() raises:
@@ -150,12 +146,8 @@ def test_float_types_and_negative_values() raises:
 
 
 def _assert_float_error[dtype: DType](value: String) raises:
-    var failed = False
-    try:
+    with assert_raises[Error]():
         _ = _parse_float[dtype](value, "ratio")
-    except:
-        failed = True
-    assert_true(failed, String("Expected float rejection: ") + value)
 
 
 def test_invalid_and_out_of_range_floats() raises:

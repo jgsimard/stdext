@@ -28,8 +28,10 @@ boolean flags, `__enum` fields, and `-h` / `--help`. Use `Arg` annotations for a
 and help text. Enum values match case names exactly (`case patate` accepts
 `patate`); help lists the choices. Enums do not need `Writable`.
 Use `--name=VALUE` for values starting with `-`. For explicit option lists,
-`parse_args[T](args)` returns an `Optional[T]` (`None` requests help) without
-printing or exiting.
+`parse_args[T](args)` returns `T` without printing or exiting. It raises
+`ClapError.help_requested()` for help or `ClapError.parsing_error(message)` for
+invalid arguments. `cli_parse[T]()` handles both, exiting with status 0 for help
+or 2 for invalid arguments.
 
 ```mojo
 from stdext.clap import Arg, cli_parse

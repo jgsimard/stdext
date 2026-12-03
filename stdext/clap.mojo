@@ -4,8 +4,15 @@ from std.builtin._enum import __Enum
 from std.builtin.variadics import ParameterList
 from std.format import repr
 from std.os.path import basename
-from std.sys import argv, exit
+from std.sys import argv, exit, stderr
 from std.utils.numerics import max_finite, min_finite
+
+
+__union ClapError(Equatable, Writable):
+    """A help request or an invalid command-line argument."""
+
+    case help_requested()
+    case parsing_error(String)
 
 
 struct Arg(ImplicitlyCopyable):
@@ -139,7 +146,7 @@ def _arg_schema_error[T: AnyType]() -> String:
     return ""
 
 
-def _negative_number_prefix(value: String) -> Bool:
+def _negative_number_prefix(value: StringSpan) -> Bool:
     var bytes = value.as_bytes()
     if len(bytes) < 2 or bytes[0] != 45:
         return False
@@ -168,10 +175,11 @@ def _parse_value[
 
 def parse_args[
     T: Defaultable & Movable & Deinitable
-](args: List[String]) raises -> Optional[T]:
+](args: Span[StringSpan[_], _]) raises ClapError -> T:
     """Parse options excluding the executable, without printing or exiting.
 
-    Return None for a help request at an option position. Use --name=VALUE
+    Raise ClapError.help_requested() for help at an option position, or
+    ClapError.parsing_error(message) for invalid arguments. Use --name=VALUE
     for string values starting with '-'; negative numbers also work separately.
     """
     comptime assert reflect[T].is_struct()
@@ -182,18 +190,22 @@ def parse_args[
     while i < len(args):
         var arg = args[i]
         if not arg.startswith("-"):
-            raise Error(t"Unexpected positional argument: {arg}")
+            raise ClapError.parsing_error(
+                String(t"Unexpected positional argument: {arg}")
+            )
         var option = arg
         var inline_value = Optional[String]()
         for split in range(arg.byte_length()):
             if arg.as_bytes()[split] == 61:
-                option = String(arg[byte=:split])
+                option = arg[byte=:split]
                 inline_value = String(arg[byte = split + 1 :])
                 break
         if option == "--help" or option == "-h":
             if inline_value:
-                raise Error(t"Arg {option} does not take a value")
-            return None
+                raise ClapError.parsing_error(
+                    String(t"Arg {option} does not take a value")
+                )
+            raise ClapError.help_requested()
         var long_option = option.startswith("--")
         var arg_name = option[byte=2:] if long_option else option[byte=1:]
         var matched = False
@@ -216,7 +228,9 @@ def parse_args[
             comptime if field_type == Bool:
                 comptime assert conforms_to(field_type, ImplicitlyCopyable)
                 if inline_value:
-                    raise Error(t"Arg {option} does not take a value")
+                    raise ClapError.parsing_error(
+                        String(t"Arg {option} does not take a value")
+                    )
                 field = rebind[field_type](True)
             else:
                 var value: String
@@ -224,7 +238,9 @@ def parse_args[
                     value = inline_value.take()
                 else:
                     if i + 1 >= len(args):
-                        raise Error(t"Arg {option} requires a value")
+                        raise ClapError.parsing_error(
+                            String(t"Arg {option} requires a value")
+                        )
                     ref next_value = args[i + 1]
                     var starts_option = next_value.startswith("-")
                     comptime if _number_dtype[field_type]() != DType.bool:
@@ -233,34 +249,52 @@ def parse_args[
                             and not _negative_number_prefix(next_value)
                         )
                     if starts_option:
-                        raise Error(
-                            t"Arg {option} requires a value; use"
-                            t" --{long_name}=VALUE for values starting with '-'"
+                        raise ClapError.parsing_error(
+                            String(
+                                t"Arg {option} requires a value; use"
+                                t" --{long_name}=VALUE for values starting"
+                                t" with '-'"
+                            )
                         )
                     i += 1
-                    value = args[i]
-                field = _parse_value[field_type](value, String(long_name))
+                    value = String(args[i])
+                try:
+                    field = _parse_value[field_type](value, String(long_name))
+                except error:
+                    raise ClapError.parsing_error(String(error))
             break
         if not matched:
-            raise Error(t"Unknown arg: {option}")
+            raise ClapError.parsing_error(String(t"Unknown arg: {option}"))
         i += 1
-    return Optional[T](instance^)
+    return instance^
 
 
-def cli_parse[T: Defaultable & Movable & Deinitable]() raises -> T:
-    """Parse process arguments, printing help and exiting for -h/--help."""
-    var process_args = argv()
-    var args = List[String]()
-    for i in range(1, len(process_args)):
-        args.append(String(process_args[i]))
-    var parsed = parse_args[T](args)
-    if not parsed:
-        var program = String(process_args[0]) if len(process_args) else String(
-            "program"
-        )
-        _print_help[T](program)
-        exit(0)
-    return parsed.take()
+def parse_args[
+    T: Defaultable & Movable & Deinitable
+](args: List[String]) raises ClapError -> T:
+    """Parse an owned argument list using borrowed string views."""
+    var spans = List[StringSpan[origin_of(args)]](capacity=len(args))
+    for arg in args:
+        spans.append(StringSpan(arg))
+    return parse_args[T](spans)
+
+
+def cli_parse[T: Defaultable & Movable & Deinitable]() -> T:
+    """Parse argv, exiting with status 0 for help or 2 for invalid arguments."""
+    var args = argv()
+    try:
+        return parse_args[T](args[1:])
+    except error:
+        match error:
+            case ClapError.help_requested():
+                var program = String(args[0]) if len(args) else String(
+                    "program"
+                )
+                _print_help[T](program)
+                exit(0)
+            case ClapError.parsing_error(message):
+                print(t"error: {message}", file=stderr)
+                exit(2)
 
 
 def _parse_int[
