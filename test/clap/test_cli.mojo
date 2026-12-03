@@ -84,7 +84,7 @@ def test_cli_unknown_and_malformed_options() raises:
         "---name",
         "-",
         "--",
-        "--name=value",
+        "--unknown=value",
     ]
     for option in options:
         var result = fixture.run([option])
@@ -131,9 +131,31 @@ def test_cli_help() raises:
     for flag in flags:
         var result = fixture.run([flag])
         assert_equal(result.code, 0, result.output)
-        assert_true("Usage:" in result.output, result.output)
+        assert_true(
+            "Usage: fixture_cli [options]" in result.output, result.output
+        )
         assert_true("-n, --name" in result.output, result.output)
         assert_true("-w, --worker-count" in result.output, result.output)
         assert_true("Worker count" in result.output, result.output)
         assert_true("default: 4" in result.output, result.output)
         assert_false("--workers" in result.output, result.output)
+
+
+def test_cli_does_not_swallow_flags_as_values() raises:
+    var fixture = CliFixture()
+    var flags: List[String] = ["--verbose", "--help", "-h"]
+    for flag in flags:
+        var result = fixture.run(["--name", flag])
+        assert_true(result.code != 0, result.output)
+        assert_true("requires a value" in result.output, result.output)
+        assert_false("Command Line Parser Help" in result.output, result.output)
+
+
+def test_cli_equals_values_preserve_help_names() raises:
+    var fixture = CliFixture()
+    var values: List[String] = ["--help", "-h", "--verbose", "a=b", ""]
+    for value in values:
+        var result = fixture.run(["--name=" + value])
+        assert_equal(result.code, 0, result.output)
+        var expected = value + " 4 False 1.25 8080"
+        assert_equal(result.output.strip(), expected.strip())

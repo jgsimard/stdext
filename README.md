@@ -25,6 +25,9 @@ Run `pixi install`. The package provides Mojo imports and the `stdext-test` comm
 
 Parse command-line options into a defaultable struct. Supports strings, numbers,
 boolean flags, and `-h` / `--help`. Use `Arg` annotations for aliases and help text.
+Use `--name=VALUE` for values starting with `-`. For explicit option lists,
+`parse_args[T](args)` returns an `Optional[T]` (`None` requests help) without
+printing or exiting.
 
 ```mojo
 from stdext.clap import Arg, cli_parse
