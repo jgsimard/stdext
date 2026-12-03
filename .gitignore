@@ -8,3 +8,4 @@
 *.mojopkg
 __pycache__/*
 __mojocache__/
+.vscode/*

@@ -14,7 +14,7 @@ from test.helpers import (
 )
 
 
-struct TestProject(Movable):
+struct TestProject:
     var directory: TestDirectory
     var launcher: String
 

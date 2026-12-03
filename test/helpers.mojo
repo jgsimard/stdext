@@ -7,7 +7,7 @@ from std.tempfile import mkdtemp
 from std.tempfile.tempfile import _rmtree
 
 
-struct TestDirectory(Movable):
+struct TestDirectory:
     var path: String
 
     def __init__(out self) raises:
@@ -21,7 +21,7 @@ struct TestDirectory(Movable):
 
 
 @fieldwise_init
-struct CommandResult(Movable):
+struct CommandResult:
     var code: Int
     var output: String
 

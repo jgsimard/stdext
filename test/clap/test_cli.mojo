@@ -6,7 +6,7 @@ from std.testing import assert_equal, assert_true, assert_false
 from test.helpers import TestDirectory, CommandResult, run_command, project_root
 
 
-struct CliFixture(Movable):
+struct CliFixture:
     var directory: TestDirectory
     var executable: String
 
