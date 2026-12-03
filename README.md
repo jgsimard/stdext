@@ -30,7 +30,7 @@ The package installs Mojo sources and the `stdext-test` command. Imports such as
 `from stdext.testing import TestRunner` work without extra `-I` flags. Source
 distribution avoids tying the package to one compiler's precompiled format.
 The minimum supported compiler is Mojo `1.3.0.dev2026103105`; the launcher needs
-Python 3.11 or later and uses only its standard library.
+Python 3.14 and uses only its standard library.
 
 Create `test/test_example.mojo`:
 
