@@ -3,29 +3,19 @@
 comptime TEST_FUNCTIONS = __functions_in_module()
 
 from std.testing import assert_equal, assert_true, assert_false
-from test.helpers import TestDirectory, CommandResult, run_command, project_root
+from std.os import getenv
+from test.helpers import CommandResult, run_command
 
 
 struct CliFixture:
-    var directory: TestDirectory
     var executable: String
 
     def __init__(out self) raises:
-        self.directory = TestDirectory()
-        self.executable = self.directory.path + "/clap"
-        var root = project_root()
-        var result = run_command(
-            [
-                "mojo",
-                "build",
-                "-I",
-                root,
-                root + "/test/clap/cli_fixture.mojo",
-                "-o",
-                self.executable,
-            ]
+        var fixtures = getenv("STDEXT_TEST_FIXTURE_DIR")
+        assert_true(
+            Bool(fixtures), "Run CLI tests through the stdext test launcher"
         )
-        assert_equal(result.code, 0, result.output)
+        self.executable = fixtures + "/test/clap/fixture_cli"
 
     def run(self, args: List[String]) raises -> CommandResult:
         var command: List[String] = [self.executable]

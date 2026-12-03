@@ -287,9 +287,21 @@ def compiler_fingerprint(compiler, flags, root):
     return digest.hexdigest()
 
 
-def build_suite(compiler, flags, source_key, root, roots, group, files, cold):
+def build_suite(
+    compiler,
+    flags,
+    source_key,
+    root,
+    roots,
+    group,
+    files,
+    cold,
+    entry_point=None,
+):
     start = time.monotonic()
-    source = runner_source(root, files)
+    source = runner_source(
+        root, files
+    ) if entry_point is None else entry_point.read_text(encoding="utf-8")
     digest = hashlib.sha256((source_key + source + str(root)).encode())
     for path, data in sorted(source_dependencies(files, roots).items()):
         digest.update(
@@ -311,7 +323,14 @@ def build_suite(compiler, flags, source_key, root, roots, group, files, cold):
                 MODULAR_CACHE_DIR=str(Path(directory) / "compiler-cache"),
             )
         result = subprocess.run(
-            [compiler, "build", *flags, str(runner), "-o", str(output)],
+            [
+                compiler,
+                "build",
+                *flags,
+                str(entry_point or runner),
+                "-o",
+                str(output),
+            ],
             cwd=root,
             env=env,
             stdout=subprocess.PIPE,
@@ -353,15 +372,16 @@ def print_test_output(lines):
         print(line, end="", flush=True)
 
 
-def run_mojo_tests(executable, root, verbose=False):
+def run_mojo_tests(executable, root, verbose=False, env=None):
     if verbose:
-        return subprocess.run([str(executable)], cwd=root).returncode
+        return subprocess.run([str(executable)], cwd=root, env=env).returncode
     # Keep progress visible and buffer each module until its result is known.
     # Incomplete output (including crashes) is always printed in full.
     pending = None
     with subprocess.Popen(
         [str(executable)],
         cwd=root,
+        env=env,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,
@@ -502,6 +522,22 @@ def main(argv: list[str] | None = None) -> int:
 
     failures = 0
     built = []
+    fixture_files = sorted(
+        {
+            fixture
+            for modules in groups.values()
+            for module in modules
+            for fixture in module.parent.glob("fixture_*.mojo")
+            if fixture.is_file()
+        }
+    )
+    for fixture in fixture_files:
+        if not fixture.resolve().is_relative_to(root):
+            parser.error(
+                f"Fixture file is outside project root {root}: {fixture}"
+            )
+    fixture_binaries = {}
+    failed_fixtures = set()
     if groups:
         compiler = shutil.which(args.mojo)
         if compiler is None:
@@ -510,12 +546,22 @@ def main(argv: list[str] | None = None) -> int:
             )
         try:
             key = compiler_fingerprint(compiler, flags, root)
+            builds = [
+                (group, modules, None) for group, modules in groups.items()
+            ]
+            for fixture in fixture_files:
+                label = (
+                    "fixtures/"
+                    + fixture.relative_to(root).with_suffix("").as_posix()
+                )
+                builds.append((label, [fixture], fixture))
+            jobs = min(jobs, len(builds))
             print(
-                f"Building {len(groups)} Mojo test binaries with {min(jobs, len(groups))} compilers",
+                f"Building {len(builds)} Mojo test binaries with {jobs} compilers",
                 flush=True,
             )
-            with ThreadPoolExecutor(max_workers=min(jobs, len(groups))) as pool:
-                futures = [
+            with ThreadPoolExecutor(max_workers=jobs) as pool:
+                futures = {
                     pool.submit(
                         build_suite,
                         compiler,
@@ -526,17 +572,24 @@ def main(argv: list[str] | None = None) -> int:
                         group,
                         modules,
                         args.cold,
-                    )
-                    for group, modules in groups.items()
-                ]
+                        fixture,
+                    ): fixture
+                    for group, modules, fixture in builds
+                }
                 for future in as_completed(futures):
+                    fixture = futures[future]
                     try:
                         group, executable, log, success = future.result()
                         print(log, end="", flush=True)
                         if success:
-                            built.append((group, executable))
+                            if fixture is None:
+                                built.append((group, executable))
+                            else:
+                                fixture_binaries[fixture] = executable
                         else:
                             failures += 1
+                            if fixture is not None:
+                                failed_fixtures.add(fixture)
                     except (OSError, ValueError) as error:
                         print(
                             f"Could not build suite: {error}",
@@ -544,7 +597,9 @@ def main(argv: list[str] | None = None) -> int:
                             flush=True,
                         )
                         failures += 1
-        except (OSError, subprocess.CalledProcessError) as error:
+                        if fixture is not None:
+                            failed_fixtures.add(fixture)
+        except (OSError, ValueError, subprocess.CalledProcessError) as error:
             print(
                 f"Could not query Mojo compiler: {error}",
                 file=sys.stderr,
@@ -553,19 +608,42 @@ def main(argv: list[str] | None = None) -> int:
             failures += 1
     if not args.build_only:
         # Tests can share fixtures or a GPU, so only compilation is concurrent.
-        for group, executable in sorted(built):
-            print(f"Running Mojo tests in: {group}", flush=True)
-            try:
-                failures += (
-                    run_mojo_tests(executable, root, verbose=args.verbose) != 0
-                )
-            except OSError as error:
-                print(
-                    f"Could not run {executable}: {error}",
-                    file=sys.stderr,
-                    flush=True,
-                )
-                failures += 1
+        with tempfile.TemporaryDirectory(
+            prefix="stdext-fixtures-"
+        ) as directory:
+            for fixture, executable in fixture_binaries.items():
+                target = Path(directory) / fixture.relative_to(
+                    root
+                ).with_suffix("")
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.symlink_to(executable)
+            env = dict(os.environ, STDEXT_TEST_FIXTURE_DIR=directory)
+            for group, executable in sorted(built):
+                if any(
+                    fixture.parent == module.parent
+                    for fixture in failed_fixtures
+                    for module in groups[group]
+                ):
+                    print(
+                        f"Skipping Mojo tests in: {group} (fixture build failed)",
+                        flush=True,
+                    )
+                    continue
+                print(f"Running Mojo tests in: {group}", flush=True)
+                try:
+                    failures += (
+                        run_mojo_tests(
+                            executable, root, verbose=args.verbose, env=env
+                        )
+                        != 0
+                    )
+                except OSError as error:
+                    print(
+                        f"Could not run {executable}: {error}",
+                        file=sys.stderr,
+                        flush=True,
+                    )
+                    failures += 1
         for file in python_files:
             print(f"Running: {file.relative_to(root).as_posix()}", flush=True)
             if not run([sys.executable, str(file)], root):
