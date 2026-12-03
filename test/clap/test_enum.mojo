@@ -1,11 +1,10 @@
 comptime TEST_FUNCTIONS = __functions_in_module()
 
-from std.os import getenv
 from std.testing import assert_equal, assert_true, assert_false
 from stdext.clap import parse_args, _arg_schema_error, _print_help
 from test.clap.enum_options import Food, EnumOptions
-from test.cli.output_capture import OutputCapture
-from test.helpers import CommandResult, run_command
+from test.helpers import CommandResult, run_fixture
+from test.output_capture import OutputCapture
 
 
 __enum PlainFood:
@@ -17,7 +16,7 @@ struct PlainOptions(Defaultable):
     var food: PlainFood
 
     def __init__(out self):
-        self.food = materialize[PlainFood.patate]()
+        self.food = .patate
 
 
 __union Payload:
@@ -42,12 +41,7 @@ def _assert_enum_error(value: String) raises:
 
 
 def _run_enum_cli(args: List[String]) raises -> CommandResult:
-    var fixtures = getenv("STDEXT_TEST_FIXTURE_DIR")
-    assert_true(Bool(fixtures))
-    var command: List[String] = [fixtures + "/test/clap/fixture_enum"]
-    for arg in args:
-        command.append(arg)
-    return run_command(command)
+    return run_fixture("test/clap/fixture_enum", args)
 
 
 def test_enum_fields_are_valid_schema_without_writable() raises:

@@ -1,9 +1,11 @@
-from std.sys import argv, exit
+"""Parse command-line options into annotated, defaultable structs."""
+
 from std.builtin._enum import __Enum
 from std.builtin.variadics import ParameterList
-from std.os.path import basename
-from std.utils.numerics import max_finite, min_finite
 from std.format import repr
+from std.os.path import basename
+from std.sys import argv, exit
+from std.utils.numerics import max_finite, min_finite
 
 
 struct Arg(ImplicitlyCopyable):
@@ -123,9 +125,13 @@ def _arg_schema_error[T: AnyType]() -> String:
                     t"Duplicate short option -{metadata.short} for fields "
                     t"'{previous_name}' and '{field_name}'"
                 )
-        comptime if types[i] != Bool and types[i] != String and not conforms_to(
-            types[i], __Enum
-        ) and _number_dtype[types[i]]() == DType.bool:
+        comptime supported = (
+            types[i] == Bool
+            or types[i] == String
+            or conforms_to(types[i], __Enum)
+            or _number_dtype[types[i]]() != DType.bool
+        )
+        comptime if not supported:
             comptime type_name = reflect[types[i]].name()
             return String(
                 t"Unsupported CLI field type for '{field_name}': {type_name}"
@@ -188,17 +194,16 @@ def parse_args[
             if inline_value:
                 raise Error(t"Arg {option} does not take a value")
             return None
-        var arg_name = option[byte=2:] if option.startswith("--") else option[
-            byte=1:
-        ]
+        var long_option = option.startswith("--")
+        var arg_name = option[byte=2:] if long_option else option[byte=1:]
         var matched = False
         comptime for index in range(reflect[T].field_count()):
             comptime field_type = reflect[T].field_types()[index]
             comptime metadata = _arg_metadata[T, index]()
             comptime long_name = _arg_long_name[T, index]()
-            var is_long = option.startswith("--") and arg_name == long_name
+            var is_long = long_option and arg_name == long_name
             var is_short = (
-                not option.startswith("--")
+                not long_option
                 and metadata.short
                 and arg_name == metadata.short
             )
@@ -305,10 +310,44 @@ def _parse_float[
     comptime max = Float64(max_finite[type]())
     if not min <= raw <= max:
         raise Error(
-            t"Value {val} for --{name}  is out of bounds for {type} :"
+            t"Value {val} for --{name} is out of bounds for {type}:"
             t" [{min}, {max}]"
         )
     return Scalar[type](raw)
+
+
+def _arg_type_label[T: AnyType]() -> String:
+    comptime if T == Bool:
+        return ""
+    var type_name: String = reflect[T].name()
+    comptime dtype = _number_dtype[T]()
+    comptime if dtype != DType.bool:
+        type_name = (
+            String(dtype)
+            .replace("uint", "UInt")
+            .replace("int", "Int")
+            .replace("float", "Float")
+        )
+    return String(t"<{type_name}>")
+
+
+def _arg_description[T: AnyType](value: T, help: StaticString) -> String:
+    var parts = List[String]()
+    if help:
+        parts.append(String(help))
+    var default_text: String
+    comptime if conforms_to(T, __Enum):
+        var choices = _enum_choices[T]()
+        parts.append(String(t"[choices: {choices}]"))
+        default_text = _enum_value_name(value)
+    else:
+        comptime assert conforms_to(T, Writable)
+        comptime if T == String:
+            default_text = repr(value)
+        else:
+            default_text = String(value)
+    parts.append(String(t"[default: {default_text}]"))
+    return String(" ").join(parts)
 
 
 def _print_help[T: Defaultable & Deinitable](program: String):
@@ -334,39 +373,9 @@ def _print_help[T: Defaultable & Deinitable](program: String):
             label = String(t"-{metadata.short}, {label}")
         else:
             label = String(t"    {label}")
-        var type_label = String()
-        comptime if field_type != Bool:
-            var type_name: String = reflect[field_type].name()
-            comptime dtype = _number_dtype[field_type]()
-            comptime if dtype != DType.bool:
-                type_name = (
-                    String(dtype)
-                    .replace("uint", "UInt")
-                    .replace("int", "Int")
-                    .replace("float", "Float")
-                )
-            type_label = String(t"<{type_name}>")
-
+        var type_label = _arg_type_label[field_type]()
         ref value = r.field_ref[i](default)
-        var default_text: String
-        comptime if conforms_to(field_type, __Enum):
-            default_text = _enum_value_name(value)
-        else:
-            comptime assert conforms_to(type_of(value), Writable)
-            default_text = String(value)
-            comptime if field_type == String:
-                default_text = repr(value)
-        var description = String(metadata.help)
-        comptime if conforms_to(field_type, __Enum):
-            var choices = _enum_choices[field_type]()
-            if description:
-                description = String(t"{description} [choices: {choices}]")
-            else:
-                description = String(t"[choices: {choices}]")
-        if description:
-            description = String(t"{description} [default: {default_text}]")
-        else:
-            description = String(t"[default: {default_text}]")
+        var description = _arg_description(value, metadata.help)
         if label.byte_length() > width:
             width = label.byte_length()
         if type_label.byte_length() > type_width:

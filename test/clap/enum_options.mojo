@@ -1,7 +1,7 @@
 from stdext.clap import Arg
 
 
-__enum Food(Equatable, ImplicitlyCopyable):
+__enum Food(Equatable):
     case patate
     case Carotte
     case VERY_SLOW

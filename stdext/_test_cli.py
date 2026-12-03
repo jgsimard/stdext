@@ -299,9 +299,11 @@ def build_suite(
     entry_point=None,
 ):
     start = time.monotonic()
-    source = runner_source(
-        root, files
-    ) if entry_point is None else entry_point.read_text(encoding="utf-8")
+    source = (
+        runner_source(root, files)
+        if entry_point is None
+        else entry_point.read_text(encoding="utf-8")
+    )
     digest = hashlib.sha256((source_key + source + str(root)).encode())
     for path, data in sorted(source_dependencies(files, roots).items()):
         digest.update(
@@ -313,9 +315,10 @@ def build_suite(
     if not cold and os.access(executable, os.X_OK):
         return group, executable, f"Reusing {group}\n", True
     with tempfile.TemporaryDirectory(prefix="build.", dir=cache) as directory:
-        runner = Path(directory) / "selected.mojo"
+        runner = entry_point or Path(directory) / "selected.mojo"
         output = Path(directory) / "run"
-        runner.write_text(source, encoding="utf-8")
+        if entry_point is None:
+            runner.write_text(source, encoding="utf-8")
         env = None
         if cold:
             env = dict(
@@ -327,7 +330,7 @@ def build_suite(
                 compiler,
                 "build",
                 *flags,
-                str(entry_point or runner),
+                str(runner),
                 "-o",
                 str(output),
             ],
@@ -468,8 +471,10 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
     try:
-        jobs = args.jobs if args.jobs is not None else int(
-            os.environ.get("STDEXT_TEST_JOBS", default_jobs())
+        jobs = (
+            args.jobs
+            if args.jobs is not None
+            else int(os.environ.get("STDEXT_TEST_JOBS", default_jobs()))
         )
         threads = int(
             os.environ.get("STDEXT_TEST_THREADS", min(4, os.cpu_count() or 1))
@@ -513,21 +518,22 @@ def main(argv: list[str] | None = None) -> int:
         "--num-threads",
         str(threads),
     ]
-    flags.extend(["-I", str(library_root), "-I", str(root)])
-    for directory in args.include:
-        flags.extend(["-I", str((root / directory).resolve())])
+    for directory in roots:
+        flags.extend(["-I", str(directory)])
     for define in args.define:
         flags.extend(["-D", define])
     flags.extend(args.mojo_arg)
 
     failures = 0
     built = []
+    test_directories = {
+        module.parent for modules in groups.values() for module in modules
+    }
     fixture_files = sorted(
         {
             fixture
-            for modules in groups.values()
-            for module in modules
-            for fixture in module.parent.glob("fixture_*.mojo")
+            for directory in test_directories
+            for fixture in directory.glob("fixture_*.mojo")
             if fixture.is_file()
         }
     )
@@ -537,7 +543,7 @@ def main(argv: list[str] | None = None) -> int:
                 f"Fixture file is outside project root {root}: {fixture}"
             )
     fixture_binaries = {}
-    failed_fixtures = set()
+    failed_fixture_directories = set()
     if groups:
         compiler = shutil.which(args.mojo)
         if compiler is None:
@@ -589,7 +595,7 @@ def main(argv: list[str] | None = None) -> int:
                         else:
                             failures += 1
                             if fixture is not None:
-                                failed_fixtures.add(fixture)
+                                failed_fixture_directories.add(fixture.parent)
                     except (OSError, ValueError) as error:
                         print(
                             f"Could not build suite: {error}",
@@ -598,7 +604,7 @@ def main(argv: list[str] | None = None) -> int:
                         )
                         failures += 1
                         if fixture is not None:
-                            failed_fixtures.add(fixture)
+                            failed_fixture_directories.add(fixture.parent)
         except (OSError, ValueError, subprocess.CalledProcessError) as error:
             print(
                 f"Could not query Mojo compiler: {error}",
@@ -620,8 +626,7 @@ def main(argv: list[str] | None = None) -> int:
             env = dict(os.environ, STDEXT_TEST_FIXTURE_DIR=directory)
             for group, executable in sorted(built):
                 if any(
-                    fixture.parent == module.parent
-                    for fixture in failed_fixtures
+                    module.parent in failed_fixture_directories
                     for module in groups[group]
                 ):
                     print(

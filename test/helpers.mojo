@@ -1,6 +1,6 @@
 """Native process and temporary-file helpers for Mojo integration tests."""
 
-from std.os import Process, makedirs
+from std.os import Process, getenv, makedirs
 from std.os.path import dirname
 from std.pathlib import cwd as current_directory
 from std.tempfile import mkdtemp
@@ -32,6 +32,17 @@ def shell_quote(value: String) -> String:
 
 def project_root() raises -> String:
     return String(current_directory())
+
+
+def run_fixture(name: String, args: List[String]) raises -> CommandResult:
+    """Run a fixture prebuilt by the stdext test launcher."""
+    var fixtures = getenv("STDEXT_TEST_FIXTURE_DIR")
+    if not fixtures:
+        raise Error("Run fixture tests through the stdext test launcher")
+    var command: List[String] = [String(t"{fixtures}/{name}")]
+    for arg in args:
+        command.append(arg)
+    return run_command(command)
 
 
 def run_command(args: List[String], cwd: String = "") raises -> CommandResult:

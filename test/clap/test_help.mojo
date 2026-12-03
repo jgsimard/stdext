@@ -2,7 +2,7 @@ comptime TEST_FUNCTIONS = __functions_in_module()
 
 from std.testing import assert_equal, assert_true, assert_false
 from stdext.clap import Arg, _print_help
-from test.cli.output_capture import OutputCapture
+from test.output_capture import OutputCapture
 
 
 struct HelpOptions(Defaultable):

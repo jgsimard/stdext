@@ -3,14 +3,10 @@
 comptime TEST_FUNCTIONS = __functions_in_module()
 
 from std.os import symlink, remove
-from test.cli.compiler_fixture import write_compiler_fixture
-from test.cli.output_capture import OutputCapture
-from stdext.testing import TestRunner
-import test.cli.fixtures.failure as failing_fixture
-import test.cli.fixtures.empty as empty_fixture
-import test.cli.fixtures.success as passing_fixture
 from std.os.path import exists
 from std.testing import assert_equal, assert_true, assert_false
+from stdext.testing import TestRunner
+from test.cli.compiler_fixture import write_compiler_fixture
 from test.helpers import (
     TestDirectory,
     CommandResult,
@@ -18,6 +14,10 @@ from test.helpers import (
     run_command,
     write_file,
 )
+from test.output_capture import OutputCapture
+import test.cli.fixtures.empty as empty_fixture
+import test.cli.fixtures.failure as failing_fixture
+import test.cli.fixtures.success as passing_fixture
 
 
 struct TestProject:

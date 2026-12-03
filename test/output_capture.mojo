@@ -1,4 +1,4 @@
-"""Capture the expected failure reports of nested TestRunner checks."""
+"""Capture stdout while testing help output and nested test runners."""
 
 from std.sys._libc import dup, dup2, close
 from test.helpers import TestDirectory
