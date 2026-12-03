@@ -1,7 +1,7 @@
 from std.sys import argv, exit
 from std.os.path import basename
 from std.utils.numerics import max_finite, min_finite
-from std.math import clamp
+from std.format import repr
 
 
 struct Arg(ImplicitlyCopyable):
@@ -21,7 +21,7 @@ struct Arg(ImplicitlyCopyable):
         self.short = short
 
 
-comptime _NUMBER_DTYPES: Array[DType, 17] = [
+comptime _NUMBER_DTYPES = [
     DType.int,
     DType.int8,
     DType.int16,
@@ -269,48 +269,73 @@ def _parse_float[
 
 
 def _print_help[T: Defaultable & Deinitable](program: String):
-    print("Command Line Parser Help (-h or --help)")
     var program_name = basename(program)
-    print(t"Usage: {program_name} [options]")
+    print(t"Usage: {program_name} [OPTIONS]")
     print("\nOptions:")
 
     comptime r = reflect[T]
-
-    comptime field_names = r.field_names()
-    comptime field_types = r.field_types()
-    comptime field_count = r.field_count()
-
     var default = T()
+    var labels = List[String](capacity=r.field_count() + 1)
+    var types = List[String](capacity=r.field_count() + 1)
+    var descriptions = List[String](capacity=r.field_count() + 1)
+    var help_label = String("-h, --help")
+    var width = help_label.byte_length()
+    var type_width = 0
 
-    comptime for i in range(field_count):
-        comptime field_name = field_names[i]
-        comptime field_type = field_types[i]
-        var metadata = _arg_metadata[T, i]()
-        var long_name = String(metadata.long)
-        if not long_name:
-            long_name = field_name
+    comptime for i in range(r.field_count()):
+        comptime field_type = r.field_types()[i]
+        comptime metadata = _arg_metadata[T, i]()
+        comptime long_name = _arg_long_name[T, i]()
+        var label = String(t"--{long_name}")
+        comptime if metadata.short:
+            label = String(t"-{metadata.short}, {label}")
+        else:
+            label = String(t"    {label}")
+        var type_label = String()
+        comptime if field_type != Bool:
+            var type_name: String = reflect[field_type].name()
+            comptime dtype = _number_dtype[field_type]()
+            comptime if dtype != DType.bool:
+                type_name = (
+                    String(dtype)
+                    .replace("uint", "UInt")
+                    .replace("int", "Int")
+                    .replace("float", "Float")
+                )
+            type_label = String(t"<{type_name}>")
 
-        var tn: String = reflect[field_type].name()
+        ref value = r.field_ref[i](default)
+        comptime assert conforms_to(type_of(value), Writable)
+        var default_text = String(value)
+        comptime if field_type == String:
+            default_text = repr(value)
+        var description = String(metadata.help)
+        if description:
+            description = String(t"{description} [default: {default_text}]")
+        else:
+            description = String(t"[default: {default_text}]")
+        if label.byte_length() > width:
+            width = label.byte_length()
+        if type_label.byte_length() > type_width:
+            type_width = type_label.byte_length()
+        labels.append(label^)
+        types.append(type_label^)
+        descriptions.append(description^)
 
-        ref val = reflect[T].field_ref[i](default)
-
-        def _get_padding[S: Writable](a: S, max_pad_len: Int = 10) -> String:
-            var len = String(a).byte_length()
-            return " " * clamp(max_pad_len - len, 1, max_pad_len)
-
-        var display_name = String(t"--{long_name}")
-        if metadata.short:
-            display_name = String(t"-{metadata.short}, {display_name}")
-
-        var pad_name = _get_padding(display_name, 14)
-        var pad_def = _get_padding(tn)
-
-        comptime assert conforms_to(type_of(val), Writable)
-
-        var help = String(metadata.help)
-        if help:
-            help = String(t" {help}")
-        print(t"{display_name}{pad_name}: {tn} {pad_def}(default: {val}){help}")
+    labels.append(help_label^)
+    types.append("")
+    descriptions.append("Print help")
+    for i in range(len(labels)):
+        var padding = " " * (width - labels[i].byte_length() + 2)
+        var prefix = String(t"  {labels[i]}{padding}")
+        if type_width:
+            var type_padding = " " * (type_width - types[i].byte_length() + 2)
+            prefix = String(t"{prefix}{types[i]}{type_padding}")
+        var lines = descriptions[i].split("\n")
+        print(t"{prefix}{lines[0]}")
+        for line in range(1, len(lines)):
+            var indent = " " * prefix.byte_length()
+            print(t"{indent}{lines[line]}")
 
 
 def _arg_metadata[T: AnyType, field_index: Int]() -> Arg:

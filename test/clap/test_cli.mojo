@@ -132,12 +132,19 @@ def test_cli_help() raises:
         var result = fixture.run([flag])
         assert_equal(result.code, 0, result.output)
         assert_true(
-            "Usage: fixture_cli [options]" in result.output, result.output
+            "Usage: fixture_cli [OPTIONS]" in result.output, result.output
         )
         assert_true("-n, --name" in result.output, result.output)
         assert_true("-w, --worker-count" in result.output, result.output)
         assert_true("Worker count" in result.output, result.output)
         assert_true("default: 4" in result.output, result.output)
+        assert_true("<UInt16>" in result.output, result.output)
+        assert_true("<Float64>" in result.output, result.output)
+        assert_false("SIMD[" in result.output, result.output)
+        assert_true("-h, --help" in result.output, result.output)
+        assert_true("Print help" in result.output, result.output)
+        assert_true("[default: 'app']" in result.output, result.output)
+        assert_false("<Bool>" in result.output, result.output)
         assert_false("--workers" in result.output, result.output)
 
 
@@ -148,7 +155,7 @@ def test_cli_does_not_swallow_flags_as_values() raises:
         var result = fixture.run(["--name", flag])
         assert_true(result.code != 0, result.output)
         assert_true("requires a value" in result.output, result.output)
-        assert_false("Command Line Parser Help" in result.output, result.output)
+        assert_false("Usage:" in result.output, result.output)
 
 
 def test_cli_equals_values_preserve_help_names() raises:
