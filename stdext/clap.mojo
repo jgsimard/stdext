@@ -88,7 +88,7 @@ def _enum_value_name[T: __Enum](value: T) -> String:
 
 def _parse_enum[
     T: __Enum & Movable & Deinitable
-](value: String, name: String) raises -> T:
+](value: StringSpan, name: StringSpan) raises -> T:
     comptime names = ParameterList[T._enum_case_names]()
     comptime for i in range(names.length):
         comptime case_name = _enum_case_name[T, i]()
@@ -158,13 +158,13 @@ def _negative_number_prefix(value: StringSpan) -> Bool:
 
 def _parse_value[
     T: Movable & Deinitable
-](value: String, name: String) raises -> T:
+](value: StringSpan, name: StringSpan) raises -> T:
     comptime if conforms_to(T, __Enum):
         return _parse_enum[T](value, name)
     else:
         comptime assert conforms_to(T, ImplicitlyCopyable)
         comptime if T == String:
-            return rebind[T](value)
+            return rebind[T](String(value))
         else:
             comptime dtype = _number_dtype[T]()
             comptime if dtype.is_integral():
@@ -194,11 +194,11 @@ def parse_args[
                 String(t"Unexpected positional argument: {arg}")
             )
         var option = arg
-        var inline_value = Optional[String]()
+        var inline_value = Optional[type_of(arg)]()
         for split in range(arg.byte_length()):
             if arg.as_bytes()[split] == 61:
                 option = arg[byte=:split]
-                inline_value = String(arg[byte = split + 1 :])
+                inline_value = arg[byte = split + 1 :]
                 break
         if option == "--help" or option == "-h":
             if inline_value:
@@ -233,7 +233,7 @@ def parse_args[
                     )
                 field = rebind[field_type](True)
             else:
-                var value: String
+                var value: type_of(arg)
                 if inline_value:
                     value = inline_value.take()
                 else:
@@ -257,9 +257,9 @@ def parse_args[
                             )
                         )
                     i += 1
-                    value = String(args[i])
+                    value = args[i]
                 try:
-                    field = _parse_value[field_type](value, String(long_name))
+                    field = _parse_value[field_type](value, long_name)
                 except error:
                     raise ClapError.parsing_error(String(error))
             break
@@ -287,10 +287,7 @@ def cli_parse[T: Defaultable & Movable & Deinitable]() -> T:
     except error:
         match error:
             case ClapError.help_requested():
-                var program = String(args[0]) if len(args) else String(
-                    "program"
-                )
-                _print_help[T](program)
+                _print_help[T](args[0])
                 exit(0)
             case ClapError.parsing_error(message):
                 print(t"error: {message}", file=stderr)
@@ -299,7 +296,7 @@ def cli_parse[T: Defaultable & Movable & Deinitable]() -> T:
 
 def _parse_int[
     type: DType
-](val: StringSpan, name: String) raises -> Scalar[type]:
+](val: StringSpan, name: StringSpan) raises -> Scalar[type]:
     # Accumulate an unsigned magnitude so all advertised integer widths work,
     # including UInt256 and the asymmetric signed minimum. Check before each
     # multiply/add so even values wider than UInt256 cannot wrap into range.
@@ -338,7 +335,7 @@ def _parse_int[
 
 def _parse_float[
     type: DType
-](val: StringSpan, name: String) raises -> Scalar[type]:
+](val: StringSpan, name: StringSpan) raises -> Scalar[type]:
     var raw = atof(val)
     comptime min = Float64(min_finite[type]())
     comptime max = Float64(max_finite[type]())
@@ -384,7 +381,7 @@ def _arg_description[T: AnyType](value: T, help: StaticString) -> String:
     return String(" ").join(parts)
 
 
-def _print_help[T: Defaultable & Deinitable](program: String):
+def _print_help[T: Defaultable & Deinitable](program: StringSpan):
     var program_name = basename(program)
     print(t"Usage: {program_name} [OPTIONS]")
     print("\nOptions:")

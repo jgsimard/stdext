@@ -66,10 +66,14 @@ def test_parsing_and_help_requests_do_not_print() raises:
     assert_equal(capture.finish(), "")
 
 
-def test_borrowed_string_spans_return_a_config() raises:
+def _parse_temporary_string_spans() raises ClapError -> Config:
     var text = String("--name=borrowed")
     var views: List[StringSpan[origin_of(text)]] = [StringSpan(text)]
-    var options = parse_args[Config](views)
+    return parse_args[Config](views)
+
+
+def test_borrowed_string_spans_return_a_config() raises:
+    var options = _parse_temporary_string_spans()
     assert_equal(options.name, "borrowed")
 
 
