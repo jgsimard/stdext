@@ -1,4 +1,6 @@
 from std.sys import argv, exit
+from std.builtin._enum import __Enum
+from std.builtin.variadics import ParameterList
 from std.os.path import basename
 from std.utils.numerics import max_finite, min_finite
 from std.format import repr
@@ -53,6 +55,42 @@ def _number_dtype[T: AnyType]() -> DType:
     return DType.bool
 
 
+def _enum_case_name[T: __Enum, index: Int]() -> StaticString:
+    comptime names = ParameterList[T._enum_case_names]()
+    return StaticString(StringLiteral[names[index]]())
+
+
+def _enum_choices[T: __Enum]() -> String:
+    comptime names = ParameterList[T._enum_case_names]()
+    var choices = List[String](capacity=names.length)
+    comptime for i in range(names.length):
+        choices.append(String(_enum_case_name[T, i]()))
+    return String(", ").join(choices)
+
+
+def _enum_value_name[T: __Enum](value: T) -> String:
+    comptime names = ParameterList[T._enum_case_names]()
+    var index = value._get_enum_discriminant()
+    comptime for i in range(names.length):
+        if index == i:
+            return String(_enum_case_name[T, i]())
+    return "<invalid enum>"
+
+
+def _parse_enum[
+    T: __Enum & Movable & Deinitable
+](value: String, name: String) raises -> T:
+    comptime names = ParameterList[T._enum_case_names]()
+    comptime for i in range(names.length):
+        comptime case_name = _enum_case_name[T, i]()
+        if value == case_name:
+            return T.__enum_init[i]()
+    var choices = _enum_choices[T]()
+    raise Error(
+        t"Invalid value '{value}' for --{name}; expected one of: {choices}"
+    )
+
+
 def _arg_long_name[T: AnyType, index: Int]() -> StaticString:
     comptime metadata = _arg_metadata[T, index]()
     comptime if metadata.long:
@@ -85,9 +123,9 @@ def _arg_schema_error[T: AnyType]() -> String:
                     t"Duplicate short option -{metadata.short} for fields "
                     t"'{previous_name}' and '{field_name}'"
                 )
-        comptime if types[i] != Bool and types[i] != String and _number_dtype[
-            types[i]
-        ]() == DType.bool:
+        comptime if types[i] != Bool and types[i] != String and not conforms_to(
+            types[i], __Enum
+        ) and _number_dtype[types[i]]() == DType.bool:
             comptime type_name = reflect[types[i]].name()
             return String(
                 t"Unsupported CLI field type for '{field_name}': {type_name}"
@@ -106,16 +144,20 @@ def _negative_number_prefix(value: String) -> Bool:
 
 
 def _parse_value[
-    T: ImplicitlyCopyable & Deinitable
+    T: Movable & Deinitable
 ](value: String, name: String) raises -> T:
-    comptime if T == String:
-        return rebind[T](value)
+    comptime if conforms_to(T, __Enum):
+        return _parse_enum[T](value, name)
     else:
-        comptime dtype = _number_dtype[T]()
-        comptime if dtype.is_integral():
-            return rebind[T](_parse_int[dtype](value, name))
+        comptime assert conforms_to(T, ImplicitlyCopyable)
+        comptime if T == String:
+            return rebind[T](value)
         else:
-            return rebind[T](_parse_float[dtype](value, name))
+            comptime dtype = _number_dtype[T]()
+            comptime if dtype.is_integral():
+                return rebind[T](_parse_int[dtype](value, name))
+            else:
+                return rebind[T](_parse_float[dtype](value, name))
 
 
 def parse_args[
@@ -164,9 +206,10 @@ def parse_args[
                 continue
             matched = True
             ref field = reflect[T].field_ref[index](instance)
-            comptime assert conforms_to(field_type, ImplicitlyCopyable)
+            comptime assert conforms_to(field_type, Movable)
             comptime assert conforms_to(field_type, Deinitable)
             comptime if field_type == Bool:
+                comptime assert conforms_to(field_type, ImplicitlyCopyable)
                 if inline_value:
                     raise Error(t"Arg {option} does not take a value")
                 field = rebind[field_type](True)
@@ -179,7 +222,7 @@ def parse_args[
                         raise Error(t"Arg {option} requires a value")
                     ref next_value = args[i + 1]
                     var starts_option = next_value.startswith("-")
-                    comptime if field_type != String:
+                    comptime if _number_dtype[field_type]() != DType.bool:
                         starts_option = (
                             starts_option
                             and not _negative_number_prefix(next_value)
@@ -305,11 +348,21 @@ def _print_help[T: Defaultable & Deinitable](program: String):
             type_label = String(t"<{type_name}>")
 
         ref value = r.field_ref[i](default)
-        comptime assert conforms_to(type_of(value), Writable)
-        var default_text = String(value)
-        comptime if field_type == String:
-            default_text = repr(value)
+        var default_text: String
+        comptime if conforms_to(field_type, __Enum):
+            default_text = _enum_value_name(value)
+        else:
+            comptime assert conforms_to(type_of(value), Writable)
+            default_text = String(value)
+            comptime if field_type == String:
+                default_text = repr(value)
         var description = String(metadata.help)
+        comptime if conforms_to(field_type, __Enum):
+            var choices = _enum_choices[field_type]()
+            if description:
+                description = String(t"{description} [choices: {choices}]")
+            else:
+                description = String(t"[choices: {choices}]")
         if description:
             description = String(t"{description} [default: {default_text}]")
         else:

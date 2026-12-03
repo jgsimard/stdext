@@ -24,7 +24,9 @@ Run `pixi install`. The package provides Mojo imports and the `stdext-test` comm
 ## `stdext.clap`
 
 Parse command-line options into a defaultable struct. Supports strings, numbers,
-boolean flags, and `-h` / `--help`. Use `Arg` annotations for aliases and help text.
+boolean flags, `__enum` fields, and `-h` / `--help`. Use `Arg` annotations for aliases
+and help text. Enum values match case names exactly (`case patate` accepts
+`patate`); help lists the choices. Enums do not need `Writable`.
 Use `--name=VALUE` for values starting with `-`. For explicit option lists,
 `parse_args[T](args)` returns an `Optional[T]` (`None` requests help) without
 printing or exiting.
