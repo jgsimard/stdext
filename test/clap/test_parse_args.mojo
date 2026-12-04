@@ -27,7 +27,7 @@ def _assert_parse_error(args: List[String], message: String) raises:
 
 
 def _assert_help_request(args: List[String]) raises:
-    with assert_raises[ClapError](error=ClapError.help_requested()):
+    with assert_raises(error=ClapError.help_requested()):
         _ = parse_args[Config](args)
 
 

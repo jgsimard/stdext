@@ -32,7 +32,7 @@ def _assert_enum_error(value: String) raises:
         t"Invalid value '{value}' for --food; expected one of: "
         t"patate, Carotte, VERY_SLOW"
     )
-    with assert_raises[ClapError](error=ClapError.parsing_error(message)):
+    with assert_raises(error=ClapError.parsing_error(message)):
         _ = parse_args[EnumOptions](["--food", value])
 
 

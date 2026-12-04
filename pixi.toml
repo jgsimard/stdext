@@ -20,5 +20,5 @@ test_cli = "python stdext/_test_cli.py test/cli"
 fmt = "mojo format ."
 
 [dependencies]
-mojo = ">=1.3.0.dev2026120305,<2"
+mojo = ">=1.3.0.dev2026120405,<2"
 python = ">=3.15.2,<3.16"
